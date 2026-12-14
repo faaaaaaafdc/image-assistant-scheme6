@@ -4749,7 +4749,7 @@
         && /增强.*清晰度|统一.*肤色|统一.*光线|整体光线/.test(text)
       ) {
         simulateAgentOverdraft = false;
-        setAgentPoints(-1);
+        setAgentPoints(0);
         addAgentMessage(`当前智点已使用完，本次需求无法生成。购买智点后可继续使用专家模式 Agent。<br><button class="purchase-points-button" type="button" data-purchase-points>购买</button>`);
         setState("AGENT_POINTS_EXHAUSTED");
         return;
