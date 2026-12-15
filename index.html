@@ -3766,6 +3766,8 @@
     let cachedImageAnalysisMarkup = "";
     let simulateAiEditLastUse = false;
     let simulateAgentOverdraft = false;
+    let aiEditQuotaRemaining = 12;
+    let pendingAgentHandoffPrompt = "";
     const projectRecordDetails = {
       "portrait-light": {
         title: "人像清晰度与光线统一",
@@ -3898,6 +3900,20 @@
       el.innerHTML = `<div class="bubble">${escapeHtml(text).replace(/\n/g, "<br>")}</div>`;
       chat.appendChild(el);
       scrollChat();
+    }
+
+    function addAgentHandoffUserMessage(text, imageSrc) {
+      const el = document.createElement("div");
+      el.className = "message user";
+      el.innerHTML = `
+        <div class="bubble">
+          <img class="attachment" src="${escapeHtml(imageSrc)}" alt="当前选中图片">
+          <div class="attachment-meta">当前选中图片</div>
+          <div>${escapeHtml(text).replace(/\n/g, "<br>")}</div>
+        </div>`;
+      chat.appendChild(el);
+      scrollChat();
+      return el;
     }
 
     function addAgentMessage(content) {
@@ -4744,6 +4760,21 @@
       suggestionDock.hidden = true;
       if (composerAttachment && !composerAttachment.hidden) composerAttachment.hidden = true;
       if (
+        panel.classList.contains("normal-mode")
+        && aiEditQuotaRemaining === 0
+        && /增强|清晰|肤色|曝光|光线|精修|裁切|排版|生成|修改|调整/.test(text)
+      ) {
+        pendingAgentHandoffPrompt = text;
+        addAgentMessage(`
+          当前 AI改图次数已用完，本次改图尚未执行。是否以当前选中图片切换至专家模式继续处理？
+          <div class="card-actions">
+            <button class="confirm-btn" type="button" data-confirm-agent-handoff>确认使用专家模式</button>
+            <button class="outline-btn" type="button" data-cancel-agent-handoff>取消</button>
+          </div>`);
+        setState("AI_EDIT_QUOTA_HANDOFF_CONFIRM");
+        return;
+      }
+      if (
         simulateAgentOverdraft
         && !panel.classList.contains("normal-mode")
         && /增强.*清晰度|统一.*肤色|统一.*光线|整体光线/.test(text)
@@ -5466,11 +5497,41 @@
     });
 
     function setAiEditQuota(value) {
+      aiEditQuotaRemaining = value;
       const quota = document.querySelector(".ai-edit-credits");
       quota.querySelector(".quota-number").textContent = String(value);
       quota.dataset.tooltip = `生图次数 ${value}`;
       quota.setAttribute("aria-label", `生图次数 ${value}`);
     }
+
+    async function confirmAgentHandoff() {
+      if (!pendingAgentHandoffPrompt || busy) return;
+      const prompt = pendingAgentHandoffPrompt;
+      const selectedImageSrc = viewerImage.currentSrc || viewerImage.src || paths.source;
+      const selectedVersionId = currentEditorVersionId;
+      pendingAgentHandoffPrompt = "";
+      clearAiEditSessionForModeLeave();
+      clearAgentSessionForModeReturn();
+      setExpertMode(true, false);
+      currentEditorVersionId = selectedVersionId;
+      viewerImage.src = selectedImageSrc;
+      addAgentHandoffUserMessage(prompt, selectedImageSrc);
+      setState("AGENT_HANDOFF_GENERATING");
+      await simulateClarityEnhancement();
+    }
+
+    aiEditConversation.addEventListener("click", event => {
+      if (event.target.closest("[data-confirm-agent-handoff]")) {
+        confirmAgentHandoff();
+        return;
+      }
+      if (event.target.closest("[data-cancel-agent-handoff]")) {
+        pendingAgentHandoffPrompt = "";
+        event.target.closest(".ai-edit-agent-bubble")?.querySelector(".card-actions")?.remove();
+        addAgentMessage("已取消切换，本次改图未执行。");
+        setState("AI_EDIT_QUOTA_HANDOFF_CANCELLED");
+      }
+    });
 
     function setAgentPoints(value) {
       const points = document.querySelector(".agent-points");
